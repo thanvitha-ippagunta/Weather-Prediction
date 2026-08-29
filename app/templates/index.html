@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Nexus Weather AI - Premium Edition</title>
+  <meta name="description" content="AI-powered weather prediction using real-time Open-Meteo data."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;700;900&display=swap" rel="stylesheet"/>
+  <style>
+    /* CSS Rest */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    :root {
+      --bg-sunny:    linear-gradient(135deg, #0f4c81 0%, #1a6fb5 40%, #5ba3d4 100%);
+      --bg-rainy:    linear-gradient(135deg, #13141c 0%, #1e253c 50%, #303b54 100%);
+      --bg-default:  linear-gradient(135deg, #09090b 0%, #111114 50%, #18181c 100%);
+      --glass:       rgba(255, 255, 255, 0.04);
+      --glass-border:rgba(255, 255, 255, 0.08);
+      --glass-hover: rgba(255, 255, 255, 0.07);
+      --accent-1:    #38bdf8;
+      --accent-2:    #818cf8;
+      --text-main:   #f8fafc;
+      --text-muted:  #94a3b8;
+      --radius-xl:   24px;
+      --radius-lg:   16px;
+      --shadow:      0 20px 40px rgba(0,0,0,0.4);
+    }
+
+    body {
+      font-family: 'Outfit', sans-serif;
+      background: var(--bg-default);
+      color: var(--text-main);
+      min-height: 100vh;
+      overflow-x: hidden;
+      transition: background 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    
+    body.state-rain  { background: var(--bg-rainy); }
+    body.state-clear { background: var(--bg-sunny); }
+
+    /* Atmosphere Animations */
+    #particles { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+    .particle { position: absolute; border-radius: 50%; opacity: 0; animation: drift linear infinite; }
+    @keyframes drift {
+      0%   { transform: translateY(100vh) translateX(0) scale(1); opacity: 0; }
+      10%  { opacity: 0.5; }
+      90%  { opacity: 0.3; }
+      100% { transform: translateY(-10vh) translateX(50px) scale(1.5); opacity: 0; }
+    }
+    
+    #rain-overlay { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; }
+    .raindrop {
+      position: absolute; top: -20px; width: 2px; height: 25px;
+      background: linear-gradient(to bottom, transparent, rgba(147, 197, 253, 0.8));
+      border-radius: 2px; animation: fall linear infinite;
+    }
+    @keyframes fall { to { transform: translateY(110vh) rotate(5deg); } }
+
+    /* Layout */
+    .container { position: relative; z-index: 10; max-width: 1200px; margin: 0 auto; padding: 40px 20px; }
+    
+    header { text-align: center; margin-bottom: 50px; }
+    header h1 {
+      font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 900; letter-spacing: -1px;
+      background: linear-gradient(to right, var(--text-main), var(--text-muted));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 10px;
+    }
+    header p { font-size: 1.1rem; color: var(--text-muted); font-weight: 300; }
+    header p span { color: var(--accent-1); font-weight: 500; }
+
+    /* Main Interface */
+    .dashboard { display: grid; grid-template-columns: 3fr 4fr; gap: 30px; }
+    @media (max-width: 900px) { .dashboard { grid-template-columns: 1fr; } }
+    
+    .glass-panel {
+      background: var(--glass); border: 1px solid var(--glass-border);
+      border-radius: var(--radius-xl); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      padding: 35px; box-shadow: var(--shadow); transition: transform 0.3s ease;
+    }
+    .glass-panel:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.15); }
+
+    /* Search Bar */
+    .search-module { margin-bottom: 30px; }
+    .search-title { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: var(--accent-1); font-weight: 700; margin-bottom: 15px; }
+    .search-box { display: flex; gap: 12px; }
+    .search-box input {
+      flex: 1; background: rgba(0,0,0,0.2); border: 1px solid var(--glass-border);
+      padding: 18px 25px; border-radius: var(--radius-lg); color: #fff; font-size: 1.1rem;
+      font-family: inherit; transition: all 0.3s; outline: none;
+    }
+    .search-box input:focus { border-color: var(--accent-2); box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.15); }
+    .search-box input::placeholder { color: #64748b; }
+    
+    .btn {
+      background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+      color: #fff; border: none; padding: 0 30px; border-radius: var(--radius-lg);
+      font-size: 1.1rem; font-weight: 700; cursor: pointer; transition: all 0.3s;
+      display: flex; align-items: center; justify-content: center; font-family: inherit;
+    }
+    .btn:hover { box-shadow: 0 10px 25px rgba(56, 189, 248, 0.4); transform: translateY(-2px); }
+    .btn:disabled { opacity: 0.7; cursor: not-allowed; transform: none; box-shadow: none; }
+    
+    /* Variables Grid */
+    .variables-grid { display: grid; gap: 20px; }
+    .var-row { display: flex; flex-direction: column; gap: 8px; }
+    .var-row label { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-muted); font-weight: 500; text-transform: uppercase; letter-spacing: 1px; }
+    .var-row label span.val { color: var(--text-main); font-weight: 700; font-size: 0.95rem; }
+    
+    /* Range Sliders */
+    input[type=range] {
+      -webkit-appearance: none; width: 100%; height: 6px; background: rgba(255,255,255,0.1);
+      border-radius: 3px; outline: none; transition: 0.2s;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 18px; height: 18px;
+      border-radius: 50%; background: var(--text-main); cursor: pointer;
+      box-shadow: 0 0 10px rgba(0,0,0,0.5); transition: 0.2s transform;
+    }
+    input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.2); background: var(--accent-1); }
+
+    /* Prediction Result Panel */
+    .result-panel {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; min-height: 400px; position: relative; overflow: hidden;
+    }
+    .city-badge {
+      position: absolute; top: 30px; left: 30px;
+      background: rgba(255,255,255,0.1); padding: 8px 16px; border-radius: 20px;
+      font-size: 0.85rem; font-weight: 700; letter-spacing: 1px; display: flex; align-items: center; gap: 8px;
+      opacity: 0; transition: opacity 0.5s;
+    }
+    
+    .status-icon { font-size: 7rem; text-shadow: 0 0 40px rgba(255,255,255,0.3); margin-bottom: 20px; transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+    .result-panel:hover .status-icon { transform: scale(1.1); }
+    
+    .status-text { font-size: 3rem; font-weight: 900; letter-spacing: -1px; margin-bottom: 5px; line-height: 1.1; }
+    .status-text.rain { color: #93c5fd; text-shadow: 0 0 20px rgba(147,197,253,0.3); }
+    .status-text.clear { color: #fcd34d; text-shadow: 0 0 20px rgba(252,211,77,0.3); }
+    
+    .status-desc { font-size: 1.1rem; color: var(--text-muted); font-weight: 300; margin-bottom: 20px; }
+    .result-suggestion { font-size: 1rem; color: #e2e8f0; line-height: 1.7; margin-bottom: 20px; }
+    .alert-group { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 20px; }
+    .alert-chip {
+      padding: 10px 14px; border-radius: 999px; font-size: 0.85rem; font-weight: 700;
+      background: rgba(59, 130, 246, 0.15); color: #bfdbfe; border: 1px solid rgba(148, 163, 184, 0.25);
+      text-transform: uppercase; letter-spacing: 0.08em;
+    }
+    
+    /* Confidence Meter */
+    .confidence-meter { width: 100%; max-width: 300px; }
+    .cm-header { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-bottom: 10px; }
+    .cm-track { width: 100%; height: 8px; background: rgba(0,0,0,0.3); border-radius: 4px; overflow: hidden; }
+    .cm-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent-1), var(--accent-2)); border-radius: 4px; transition: width 1.5s cubic-bezier(0.16, 1, 0.3, 1); }
+
+    /* Loading Spinner */
+    .spinner {
+      width: 24px; height: 24px; border: 3px solid rgba(255,255,255,0.2);
+      border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite;
+      display: none; margin-right: 10px;
+    }
+    .btn.loading .spinner { display: inline-block; }
+    .btn.loading .btn-text { display: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Analytics Section */
+    .analytics { margin-top: 50px; }
+    .analytics h2 { font-size: 1.5rem; font-weight: 700; margin-bottom: 25px; color: var(--text-main); }
+    .plot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+    @media (max-width: 768px) { .plot-grid { grid-template-columns: 1fr; } }
+    .plot-card {
+      border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--glass-border);
+      background: rgba(0,0,0,0.2);
+    }
+    .plot-card img { width: 100%; height: auto; display: block; mix-blend-mode: screen; filter: grayscale(20%) contrast(1.2); transition: 0.5s; }
+    .plot-card img:hover { filter: grayscale(0%) contrast(1); transform: scale(1.02); }
+
+    /* Alerts */
+    .toast {
+      position: fixed; bottom: 30px; right: 30px; background: #ef4444; color: #fff;
+      padding: 15px 25px; border-radius: var(--radius-lg); font-weight: 500;
+      box-shadow: var(--shadow); transform: translateY(100px); opacity: 0;
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); z-index: 1000;
+    }
+    .toast.show { transform: translateY(0); opacity: 1; }
+    
+    footer { text-align: center; margin-top: 60px; color: var(--text-muted); font-size: 0.9rem; padding-bottom: 30px; }
+  </style>
+</head>
+<body>
+
+  <div id="particles"></div>
+  <div id="rain-overlay"></div>
+
+  <div class="container">
+    <header>
+      <h1>Nexus Weather AI</h1>
+      <p>Real-time meteorological inference powered by <span>Random Forest Machine Learning</span></p>
+    </header>
+
+    <div class="dashboard">
+      <!-- Left Panel: Input -->
+      <div class="glass-panel">
+        
+        <div class="search-module">
+          <div class="search-title">🌍 Real-Time Location Search</div>
+          <form id="search-form" class="search-box">
+            <input type="text" id="city-input" placeholder="e.g. London, Tokyo, New York" required autocomplete="off"/>
+            <button type="submit" class="btn" id="search-btn">
+              <div class="spinner"></div>
+              <span class="btn-text">Predict</span>
+            </button>
+          </form>
+        </div>
+
+        <div style="height: 1px; background: var(--glass-border); margin: 30px 0;"></div>
+
+        <div class="search-title" style="color:var(--text-muted)">Manual Override Parameters</div>
+        <form id="predict-form" class="variables-grid">
+          
+          <input type="hidden" id="month" value="6" />
+
+          <div class="var-row">
+            <label>Temperature <span class="val" id="val-temp">20.0 °C</span></label>
+            <input type="range" id="temperature" min="-10" max="50" step="0.1" value="20.0" oninput="updateVal('temp', this.value, '°C')"/>
+          </div>
+          
+          <div class="var-row">
+            <label>Humidity <span class="val" id="val-hum">50 %</span></label>
+            <input type="range" id="humidity" min="0" max="100" step="1" value="50" oninput="updateVal('hum', this.value, '%')"/>
+          </div>
+          
+          <div class="var-row">
+            <label>Pressure <span class="val" id="val-pres">1013 hPa</span></label>
+            <input type="range" id="pressure" min="950" max="1050" step="1" value="1013" oninput="updateVal('pres', this.value, 'hPa')"/>
+          </div>
+          
+          <div class="var-row">
+            <label>Wind Speed <span class="val" id="val-wind">15 km/h</span></label>
+            <input type="range" id="wind_speed" min="0" max="150" step="1" value="15" oninput="updateVal('wind', this.value, 'km/h')"/>
+          </div>
+          
+          <div class="var-row">
+            <label>Cloud Cover <span class="val" id="val-cloud">40 %</span></label>
+            <input type="range" id="cloud_cover" min="0" max="100" step="1" value="40" oninput="updateVal('cloud', this.value, '%')"/>
+          </div>
+          
+          <button type="button" class="btn" id="manual-predict-btn" style="margin-top: 15px; padding: 15px;">
+            <div class="spinner"></div><span class="btn-text">Run Manual Inference</span>
+          </button>
+        </form>
+
+      </div>
+
+      <!-- Right Panel: Result -->
+      <div class="glass-panel result-panel">
+        <div class="city-badge" id="city-badge">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          <span id="city-name-display">Awaiting Input</span>
+        </div>
+
+        <div class="status-icon" id="res-icon">✨</div>
+        <div class="status-text" id="res-label">Ready</div>
+        <div class="status-desc" id="res-desc">Enter a location to initiate neural network prediction.</div>
+        <div class="result-suggestion" id="res-suggestion">AI insights will appear here once a prediction completes.</div>
+        <div class="alert-group" id="alert-group"></div>
+
+        <div class="confidence-meter" style="opacity: 0; transition: opacity 0.5s;" id="conf-container">
+          <div class="cm-header">
+            <span>Model Confidence</span>
+            <span id="conf-val">0%</span>
+          </div>
+          <div class="cm-track">
+            <div class="cm-fill" id="conf-bar"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Analytics Architecture -->
+    <div class="analytics">
+      <h2>Model Architecture & Historical Analytics</h2>
+      <div class="plot-grid">
+        <div class="plot-card"><img src="/static/plots/model_comparison.png" alt="Model Comparison" onerror="this.style.display='none'"/></div>
+        <div class="plot-card"><img src="/static/plots/feature_importance.png" alt="Feature Importance" onerror="this.style.display='none'"/></div>
+      </div>
+    </div>
+
+    <footer>
+      Nexus Weather Prediction AI System · Trained on 10-Year Historical Global Dataset
+    </footer>
+  </div>
+
+  <div class="toast" id="toast">Error Message</div>
+
+  <script>
+    // Utils
+    const updateVal = (id, val, unit) => document.getElementById(`val-${id}`).innerText = `${val} ${unit}`;
+    const showToast = (msg) => {
+      const t = document.getElementById('toast');
+      t.innerText = msg; t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 4000);
+    };
+
+    // Environment FX
+    const pContainer = document.getElementById('particles');
+    for(let i=0; i<40; i++) {
+      let p = document.createElement('div');
+      p.className = 'particle';
+      p.style.width = p.style.height = `${Math.random()*4+2}px`;
+      p.style.left = `${Math.random()*100}%`;
+      p.style.background = `rgba(255,255,255,${Math.random()*0.1+0.02})`;
+      p.style.animationDuration = `${10+Math.random()*15}s`;
+      p.style.animationDelay = `${Math.random()*10}s`;
+      pContainer.appendChild(p);
+    }
+
+    const rainOverlay = document.getElementById('rain-overlay');
+    function setWeatherState(isRain) {
+      document.body.className = isRain ? 'state-rain' : 'state-clear';
+      if(isRain) {
+        rainOverlay.style.display = 'block';
+        rainOverlay.innerHTML = '';
+        for(let i=0; i<100; i++) {
+          let d = document.createElement('div');
+          d.className = 'raindrop';
+          d.style.left = `${Math.random()*100}%`;
+          d.style.animationDuration = `${0.5+Math.random()*0.5}s`;
+          d.style.animationDelay = `${Math.random()*2}s`;
+          d.style.opacity = `${0.3+Math.random()*0.4}`;
+          rainOverlay.appendChild(d);
+        }
+      } else {
+        rainOverlay.style.display = 'none';
+        rainOverlay.innerHTML = '';
+      }
+    }
+
+    // Inference UI Logic
+    function displayResult(isRain, confidence, locName, suggestionText = null, alerts = []) {
+      if(locName) {
+        document.getElementById('city-badge').style.opacity = '1';
+        document.getElementById('city-name-display').innerText = locName;
+      }
+      
+      const icon = document.getElementById('res-icon');
+      const label = document.getElementById('res-label');
+      const desc = document.getElementById('res-desc');
+      const confCont = document.getElementById('conf-container');
+      const confBar = document.getElementById('conf-bar');
+      const confVal = document.getElementById('conf-val');
+      const suggestion = document.getElementById('res-suggestion');
+      const alertGroup = document.getElementById('alert-group');
+
+      setWeatherState(isRain);
+
+      icon.style.transform = 'scale(0.8)';
+      setTimeout(() => {
+        icon.innerText = isRain ? '🌧' : '☀️';
+        icon.style.transform = 'scale(1)';
+        
+        label.innerText = isRain ? 'Precipitation' : 'Clear Skies';
+        label.className = 'status-text ' + (isRain ? 'rain' : 'clear');
+        
+        desc.innerText = isRain ? 'High probability of upcoming rain based on atmospheric conditions.' : 'Conditions favor stable, dry weather.';
+        suggestion.innerText = suggestionText || (isRain ? 'Rain is likely — keep a compact umbrella close.' : 'Dry conditions expected. Great for outdoor plans.');
+        alertGroup.innerHTML = '';
+        if (alerts && alerts.length) {
+          alerts.forEach(alert => {
+            const badge = document.createElement('div');
+            badge.className = 'alert-chip';
+            badge.innerText = alert;
+            alertGroup.appendChild(badge);
+          });
+        }
+        
+        confCont.style.opacity = '1';
+        confVal.innerText = `${confidence.toFixed(1)}%`;
+        confBar.style.width = `${confidence}%`;
+      }, 200);
+    }
+
+    // Run Prediction API Call
+    async function runPrediction(locationCtx = null) {
+      const payload = {
+        month: document.getElementById('month').value,
+        temperature: document.getElementById('temperature').value,
+        humidity: document.getElementById('humidity').value,
+        pressure: document.getElementById('pressure').value,
+        wind_speed: document.getElementById('wind_speed').value,
+        cloud_cover: document.getElementById('cloud_cover').value
+      };
+
+      const res = await fetch('/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if(data.error) throw new Error(data.error);
+
+      displayResult(
+        data.prediction === 1,
+        data.confidence,
+        locationCtx,
+        data.ai_insights?.suggestion,
+        data.ai_insights?.alerts || []
+      );
+    }
+
+    // Manual Override Flow
+    document.getElementById('manual-predict-btn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.classList.add('loading');
+      try {
+        await runPrediction('Manual Coordinates');
+      } catch(err) {
+        showToast(err.message);
+      }
+      btn.classList.remove('loading');
+    });
+
+    // Smart Search Flow (Real-Time API)
+    document.getElementById('search-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('search-btn');
+      const cityInput = document.getElementById('city-input').value.trim();
+      if(!cityInput) return;
+
+      btn.classList.add('loading');
+      try {
+        // 1. Fetch Real Weather Data
+        const wRes = await fetch(`/api/weather/current?city=${encodeURIComponent(cityInput)}`);
+        const wData = await wRes.json();
+        if(wData.error) throw new Error(wData.error);
+
+        // 2. Map to UI Inputs
+        const setVal = (id, val, format) => {
+          document.getElementById(id).value = val;
+          updateVal(id.split('_')[0], format ? val.toFixed(1) : Math.round(val), id==='temperature'?'°C':id==='humidity'?'%':id==='pressure'?'hPa':id==='wind_speed'?'km/h':'%');
+        };
+
+        document.getElementById('month').value = wData.month;
+        setVal('temperature', wData.temperature, true);
+        setVal('humidity', wData.humidity, false);
+        setVal('pressure', wData.pressure, false);
+        setVal('wind_speed', wData.wind_speed, false);
+        setVal('cloud_cover', wData.cloud_cover, false);
+
+        // 3. Trigger Prediction automatically
+        await runPrediction(`${wData.city}, ${wData.country}`);
+
+      } catch(err) {
+        showToast(err.message);
+      } finally {
+        btn.classList.remove('loading');
+      }
+    });
+
+  </script>
+</body>
+</html>
